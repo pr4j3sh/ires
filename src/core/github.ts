@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -99,16 +99,27 @@ export async function getRepoMeta(repo: string): Promise<GhRepoMeta> {
 }
 
 export async function postComment(repo: string, number: number, body: string): Promise<{ url: string; id: string }> {
-  // gh issue comment prints the comment URL
-  const out = await gh(["issue", "comment", String(number), "-R", repo, "--body", body]);
-  // out is usually the comment URL
-  const url = out.split(/\s+/).find((s) => s.startsWith("https://github.com/")) || out;
-  // fetch id via gh api if possible; fallback to url
+  const out = await new Promise<string>((resolve, reject) => {
+    const child = spawn("gh", ["issue", "comment", String(number), "-R", repo, "--body-file", "-"], {
+      env: process.env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d.toString()));
+    child.stderr.on("data", (d) => (stderr += d.toString()));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) return resolve(stdout.trim());
+      reject(new Error(stderr.trim() || stdout.trim() || `gh issue comment failed (${code})`));
+    });
+    child.stdin.write(body);
+    child.stdin.end();
+  });
+  const url = out.split(/\s+/).find((s) => s.startsWith("https://github.com/")) || out.trim();
   let id = url;
-  try {
-    const match = url.match(/issuecomment-(\d+)/);
-    if (match) id = match[1];
-  } catch {}
+  const match = url.match(/issuecomment-(\d+)/);
+  if (match) id = match[1];
   return { url, id };
 }
 

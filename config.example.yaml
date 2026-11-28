@@ -1,0 +1,42 @@
+github:
+  search: "is:issue is:open"
+  sort: created
+  order: desc
+  recencyDays: 30
+  labelsBoost:
+    - "help wanted"
+    - "good first issue"
+  languagesBoost:
+    - javascript
+    - typescript
+    - python
+    - rust
+  maxComments: 8
+  excludeAssigned: true
+  limit: 30
+
+queue:
+  target: 10
+  refillThreshold: 5
+  refillBatch: 10
+
+scoring:
+  starsWeight: 0.15
+  recencyWeight: 0.35
+  labelWeight: 0.2
+  languageWeight: 0.15
+  commentsPenaltyWeight: 0.15
+
+ai:
+  provider: opencode # opencode | command
+  command: null      # required when provider=command, prompt passed on stdin and $IRES_PROMPT
+  opencodeModel: null # optional, e.g. provider/model
+
+ui:
+  port: 3141
+  openBrowser: true
+
+safety:
+  requireApproval: true
+  confirmBeforePost: true
+  dedupeByCommentMarker: true

@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Env and local config
+.env
+.env.*
+config.yaml
+config.yml
+!config.example.yaml
+
+# Data
+data/
+*.db
+*.db-journal
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
+*.log
+npm-debug.log*
+
+# Test/coverage
+coverage/
+
+# Temp
+.tmp/

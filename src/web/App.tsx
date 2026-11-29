@@ -203,7 +203,7 @@ export function App() {
                   className={`group w-full rounded-2xl border p-4 text-left transition duration-200 ${selectedId === issue.id ? "border-white/20 bg-white/[0.06]" : "border-white/8 bg-white/[0.02] hover:border-white/14 hover:bg-white/[0.04]"}`}
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="truncate text-xs text-zinc-500">{issue.repo} #{issue.number}</div>
                       <div className="mt-1 line-clamp-2 text-[15px] font-medium leading-6 text-zinc-100">{issue.title}</div>
                     </div>

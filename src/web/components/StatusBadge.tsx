@@ -13,8 +13,8 @@ const styles: Record<string, string> = {
 export function StatusBadge({ status }: { status: string }) {
   const pulse = status === "drafting" || status === "posting" || status === "needs_draft";
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${styles[status] || "bg-neutral-800 text-neutral-300 border-neutral-700"}`}>
-      {pulse && <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />}
+    <span className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${styles[status] || "bg-neutral-800 text-neutral-300 border-neutral-700"}`}>
+      {pulse && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current animate-pulse" />}
       {statusLabel(status)}
     </span>
   );

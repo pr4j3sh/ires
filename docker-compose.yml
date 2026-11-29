@@ -1,0 +1,23 @@
+services:
+  ires:
+    build: .
+    ports:
+      - "3141:3141"
+    environment:
+      PORT: 3141
+      IRES_CONFIG_PATH: /config/config.yaml
+      IRES_DATA_DIR: /data
+      # Optional: provide a GitHub token instead of mounting ~/.config/gh
+      GH_TOKEN: ${GH_TOKEN:-}
+    volumes:
+      - ./config.yaml:/config/config.yaml
+      - ires-data:/data
+      # Optional: reuse local GitHub CLI auth
+      # - ${HOME}/.config/gh:/root/.config/gh
+      # Optional: reuse local OpenCode config/auth for the default AI provider
+      # - ${HOME}/.config/opencode:/root/.config/opencode
+      # - ${HOME}/.local/share/opencode:/root/.local/share/opencode
+    restart: unless-stopped
+
+volumes:
+  ires-data:

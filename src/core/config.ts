@@ -59,6 +59,8 @@ const ConfigSchema = z.object({
 export type IresConfig = z.infer<typeof ConfigSchema>;
 
 export function getConfigPath(): string {
+  const explicit = process.env.IRES_CONFIG_PATH;
+  if (explicit) return path.resolve(explicit);
   const local = path.resolve(process.cwd(), "config.yaml");
   if (fs.existsSync(local)) return local;
   const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
@@ -78,6 +80,12 @@ export function loadConfig(): IresConfig {
 }
 
 export function ensureDataDir(): string {
+  const explicit = process.env.IRES_DATA_DIR;
+  if (explicit) {
+    const dir = path.resolve(explicit);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
   const xdg = process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
   const dir = path.join(xdg, "ires");
   fs.mkdirSync(dir, { recursive: true });

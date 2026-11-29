@@ -25,6 +25,7 @@
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "tsx": "^4.19.3",
     "zod": "^3.24.3"
   },
   "devDependencies": {
@@ -37,7 +38,6 @@
     "@vitejs/plugin-react": "^4.4.1",
     "concurrently": "^9.1.2",
     "tailwindcss": "^4.1.4",
-    "tsx": "^4.19.3",
     "typescript": "^5.8.3",
     "vite": "^6.3.3"
   }

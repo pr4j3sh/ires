@@ -40,9 +40,35 @@ Then open `http://localhost:3141` (or the Vite dev URL shown in terminal).
 - Frontend dev server: Vite
 - API server: Hono on `ui.port` (default 3141)
 
+## Docker (local deployment)
+
+You can run ires locally with Docker Compose.
+
+```bash
+git clone https://github.com/pr4j3sh/ires.git
+cd ires
+cp config.example.yaml config.yaml
+docker compose up --build
+```
+
+Open `http://localhost:3141`.
+
+### Docker notes
+
+- **Data persistence**: SQLite is stored in the `ires-data` Docker volume (`/data` in container).
+- **Config**: `./config.yaml` is mounted to `/config/config.yaml`. You can also set `IRES_CONFIG_PATH`.
+- **GitHub auth**: set `GH_TOKEN` in your environment, or mount your local `~/.config/gh` into `/root/.config/gh`.
+- **OpenCode auth**: the default AI provider uses OpenCode. For local Docker use, mount your host OpenCode config/auth:
+  ```yaml
+  volumes:
+    - ${HOME}/.config/opencode:/root/.config/opencode
+    - ${HOME}/.local/share/opencode:/root/.local/share/opencode
+  ```
+- **Alternative AI provider**: if you don't want to mount OpenCode, set `ai.provider: command` in `config.yaml` and point it to a command available in the container.
+
 ## Configuration
 
-Copy `config.example.yaml` to `config.yaml` and adjust as needed.
+Copy `config.example.yaml` to `config.yaml` and adjust as needed. Environment overrides: `IRES_CONFIG_PATH`, `IRES_DATA_DIR`, `PORT`.
 
 ```yaml
 github:

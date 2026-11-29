@@ -214,6 +214,15 @@ export function getActiveDraft(issueId: string): DraftRecord | null {
   return row ? rowToDraft(row) : null;
 }
 
+export function updateActiveDraftBody(issueId: string, body: string): DraftRecord | null {
+  const d = getDb();
+  const active = getActiveDraft(issueId);
+  if (!active) return null;
+  d.prepare("UPDATE drafts SET body = ? WHERE id = ?").run(body, active.id);
+  d.prepare("UPDATE issues SET status = ? WHERE id = ?").run("pending_approval", issueId);
+  return getActiveDraft(issueId);
+}
+
 export function nextDraftVersion(issueId: string): number {
   const row = getDb().prepare("SELECT MAX(version) as v FROM drafts WHERE issue_id = ?").get(issueId) as any;
   return (row?.v || 0) + 1;

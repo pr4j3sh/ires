@@ -4,7 +4,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig, getConfigPath } from "../core/config.js";
-import { getQueueCounts, getIssue, getDrafts, listIssues, setIssueStatus, upsertIssue } from "../core/db.js";
+import { getQueueCounts, getIssue, getDrafts, listIssues, setIssueStatus, upsertIssue, updateActiveDraftBody } from "../core/db.js";
 import { getQueueIssues, getTrackedIssues, refillIfNeeded, getActiveQueueCount } from "../core/queue.js";
 import { scanIssues } from "../core/scan.js";
 import { approveAndPost } from "../core/post.js";
@@ -116,6 +116,17 @@ app.post("/api/issues/:id/regenerate", async (c) => {
   if (!feedback || typeof feedback !== "string") return c.json({ error: "feedback is required" }, 400);
   const config = loadConfig();
   const issue = await regenerateDraftForIssue(id, feedback, config);
+  const drafts = getDrafts(id);
+  return c.json({ issue, drafts });
+});
+
+app.put("/api/issues/:id/draft", async (c) => {
+  const id = decodeURIComponent(c.req.param("id"));
+  const body = await c.req.json().catch(() => ({}));
+  if (typeof body.body !== "string" || !body.body.trim()) return c.json({ error: "body is required" }, 400);
+  const draft = updateActiveDraftBody(id, body.body);
+  if (!draft) return c.json({ error: "No active draft to update" }, 404);
+  const issue = getIssue(id);
   const drafts = getDrafts(id);
   return c.json({ issue, drafts });
 });

@@ -1,34 +1,82 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  ExternalLink,
+  Eye,
+  FileEdit,
+  LoaderCircle,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ScanSearch,
+  Send,
+  X,
+} from "lucide-react";
 import type { DraftRecord, IssueRecord, QueueCounts } from "@core/types";
 import { api } from "./lib/api";
+import { fmtDate, timeAgo } from "./lib/utils";
+import { Markdown } from "./components/Markdown";
+import { StatusBadge } from "./components/StatusBadge";
 
 type Tab = "queue" | "tracked";
 
-function badge(status: string) {
-  const map: Record<string, string> = {
-    needs_draft: "bg-amber-500/10 text-amber-300 border-amber-500/20",
-    drafting: "bg-sky-500/10 text-sky-300 border-sky-500/20",
-    pending_approval: "bg-emerald-500/10 text-emerald-300 border-emerald-500/20",
-    posting: "bg-violet-500/10 text-violet-300 border-violet-500/20",
-    posted: "bg-neutral-500/10 text-neutral-300 border-neutral-500/20",
-    failed: "bg-red-500/10 text-red-300 border-red-500/20",
-    ignored: "bg-neutral-700/30 text-neutral-400 border-neutral-700",
-  };
-  return map[status] || "bg-neutral-800 text-neutral-300 border-neutral-700";
+function AutoTextarea({
+  value,
+  onChange,
+  placeholder,
+  className = "",
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  className?: string;
+}) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "0px";
+    el.style.height = `${Math.max(220, el.scrollHeight)}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      className={`w-full resize-none overflow-hidden rounded-xl border border-white/10 bg-black/20 p-4 text-sm leading-7 text-neutral-200 outline-none transition placeholder:text-neutral-600 focus:border-white/20 ${className}`}
+    />
+  );
 }
 
-function fmtDate(iso?: string | null) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return d.toLocaleString();
-}
-
-function timeAgo(iso: string) {
-  const ms = Date.now() - new Date(iso).getTime();
-  const h = Math.floor(ms / 3600000);
-  if (h < 1) return `${Math.max(1, Math.floor(ms / 60000))}m ago`;
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+function ActionButton({
+  children,
+  onClick,
+  disabled,
+  variant = "secondary",
+  className = "",
+}: {
+  children: React.ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+  variant?: "primary" | "secondary" | "ghost" | "danger";
+  className?: string;
+}) {
+  const styles = {
+    primary: "bg-emerald-400 text-neutral-950 hover:bg-emerald-300 border-transparent",
+    secondary: "bg-white/[0.04] text-neutral-200 hover:bg-white/[0.08] border-white/10",
+    ghost: "bg-transparent text-neutral-400 hover:text-neutral-200 hover:bg-white/[0.04] border-transparent",
+    danger: "bg-red-500/10 text-red-300 hover:bg-red-500/15 border-red-500/20",
+  }[variant];
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition disabled:opacity-50 ${styles} ${className}`}
+    >
+      {children}
+    </button>
+  );
 }
 
 export function App() {
@@ -43,23 +91,27 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [confirmApprove, setConfirmApprove] = useState(false);
+  const [draftMode, setDraftMode] = useState<"edit" | "preview">("preview");
+  const [draftBody, setDraftBody] = useState("");
+  const [savedBody, setSavedBody] = useState("");
 
   async function refreshQueue() {
     const data = await api.queue();
     setIssues(data.issues);
     setCounts(data.counts);
   }
-
   async function refreshTracked() {
     const data = await api.tracked();
     setTracked(data.issues);
   }
-
   async function refreshSelected(id: string) {
     const data = await api.issue(id);
     setSelected(data);
+    const active = data.drafts.find((d) => d.isActive) || data.drafts[data.drafts.length - 1];
+    const body = active?.body || "";
+    setDraftBody(body);
+    setSavedBody(body);
   }
-
   async function refreshAll() {
     setLoading(true);
     setError(null);
@@ -73,10 +125,7 @@ export function App() {
     }
   }
 
-  useEffect(() => {
-    void refreshAll();
-  }, []);
-
+  useEffect(() => { void refreshAll(); }, []);
   useEffect(() => {
     const hasDrafting = issues.some((i) => i.status === "drafting" || i.status === "needs_draft");
     if (!hasDrafting) return;
@@ -86,151 +135,206 @@ export function App() {
 
   const selectedIssue = selected?.issue;
   const activeDraft = useMemo(() => selected?.drafts.find((d) => d.isActive) || selected?.drafts[selected.drafts.length - 1], [selected]);
+  const dirty = draftBody !== savedBody;
 
   async function run(action: string, fn: () => Promise<void>) {
     setBusy(action);
     setError(null);
-    try {
-      await fn();
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setBusy(null);
-    }
+    try { await fn(); } catch (e: any) { setError(e.message); } finally { setBusy(null); }
+  }
+
+  async function selectIssue(id: string) {
+    setSelectedId(id);
+    setConfirmApprove(false);
+    setFeedback("");
+    setError(null);
+    try { await refreshSelected(id); } catch (e: any) { setError(e.message); }
   }
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100">
-      <div className="mx-auto max-w-7xl px-6 py-6">
-        <header className="mb-6 flex flex-col gap-4 border-b border-neutral-800 pb-5 md:flex-row md:items-end md:justify-between">
-          <div>
-            <div className="text-sm tracking-[0.2em] text-neutral-500">IRES</div>
-            <h1 className="mt-1 text-2xl font-semibold text-neutral-100">Issue Responder</h1>
-            <p className="mt-1 text-sm text-neutral-400">Find issues, draft proposals, approve, and post.</p>
+    <div className="min-h-screen bg-[#09090b] text-zinc-100">
+      <div className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8">
+        <header className="mb-6 flex flex-col gap-4 border-b border-white/8 pb-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-[11px] font-medium tracking-[0.24em] text-zinc-500">
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              IRES
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight text-zinc-50 sm:text-3xl">Issue Responder</h1>
+            <p className="text-sm text-zinc-400">Find issues, draft proposals, review, and post with confidence.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Stat label="Pending" value={counts?.pending ?? 0} />
             <Stat label="Drafting" value={(counts?.drafting ?? 0) + (counts?.needsDraft ?? 0)} />
             <Stat label="Posted" value={counts?.posted ?? 0} />
             <Stat label="Ignored" value={counts?.ignored ?? 0} />
-            <button onClick={() => run("scan", async () => { await api.scan(); await refreshAll(); })} disabled={busy === "scan"} className="rounded-md bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:opacity-50">
-              {busy === "scan" ? "Scanning..." : "Scan now"}
-            </button>
-            <button onClick={() => run("refresh", async () => { await api.refreshStatus(); await refreshAll(); })} disabled={busy === "refresh"} className="rounded-md border border-neutral-800 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-900 disabled:opacity-50">
-              {busy === "refresh" ? "Refreshing..." : "Refresh status"}
-            </button>
+            <ActionButton variant="primary" disabled={busy === "scan"} onClick={() => run("scan", async () => { await api.scan(); await refreshAll(); })}>
+              {busy === "scan" ? <LoaderCircle size={16} className="animate-spin" /> : <ScanSearch size={16} />}
+              {busy === "scan" ? "Scanning" : "Scan now"}
+            </ActionButton>
+            <ActionButton disabled={busy === "refresh"} onClick={() => run("refresh", async () => { await api.refreshStatus(); await refreshAll(); })}>
+              {busy === "refresh" ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+              Refresh status
+            </ActionButton>
           </div>
         </header>
 
-        {error && <div className="mb-4 rounded-md border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>}
+        {error && (
+          <div className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-200 animate-fade-in">
+            <div>{error}</div>
+            <button onClick={() => setError(null)} className="text-red-300/70 hover:text-red-200"><X size={16} /></button>
+          </div>
+        )}
 
-        <div className="mb-4 flex gap-2">
-          <TabBtn active={tab === "queue"} onClick={() => setTab("queue")}>Queue</TabBtn>
-          <TabBtn active={tab === "tracked"} onClick={() => setTab("tracked")}>Tracked</TabBtn>
-          <div className="ml-auto text-xs text-neutral-500">{loading ? "Loading..." : `${issues.length} in queue`}</div>
+        <div className="mb-5 flex items-center gap-2">
+          <button onClick={() => setTab("queue")} className={`rounded-lg px-3 py-2 text-sm transition ${tab === "queue" ? "bg-white/10 text-zinc-100" : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"}`}>Queue</button>
+          <button onClick={() => setTab("tracked")} className={`rounded-lg px-3 py-2 text-sm transition ${tab === "tracked" ? "bg-white/10 text-zinc-100" : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"}`}>Tracked</button>
+          <div className="ml-auto text-xs text-zinc-500">{loading ? "Loading..." : tab === "queue" ? `${issues.length} in queue` : `${tracked.length} posted`}</div>
         </div>
 
         {tab === "queue" ? (
-          <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="space-y-3">
-              {issues.length === 0 && <Empty text="No issues in queue. Click Scan now to find issues." />}
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,430px)_minmax(0,1fr)] xl:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
+            <div className="min-w-0 space-y-3">
+              {issues.length === 0 && <Empty text="No issues in queue. Click Scan now to find fresh issues." />}
               {issues.map((issue) => (
-                <button key={issue.id} onClick={() => { setSelectedId(issue.id); setConfirmApprove(false); setFeedback(""); void refreshSelected(issue.id).catch((e) => setError(e.message)); }} className={`w-full rounded-lg border p-4 text-left transition ${selectedId === issue.id ? "border-neutral-600 bg-neutral-900" : "border-neutral-800 bg-neutral-900/40 hover:border-neutral-700 hover:bg-neutral-900/70"}`}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="text-xs text-neutral-500">{issue.repo} #{issue.number} · {issue.stars} stars · {issue.commentCount} comments · {timeAgo(issue.createdAt)}</div>
-                      <div className="mt-1 font-medium text-neutral-100">{issue.title}</div>
+                <button
+                  key={issue.id}
+                  onClick={() => void selectIssue(issue.id)}
+                  className={`group w-full rounded-2xl border p-4 text-left transition duration-200 ${selectedId === issue.id ? "border-white/20 bg-white/[0.06]" : "border-white/8 bg-white/[0.02] hover:border-white/14 hover:bg-white/[0.04]"}`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-xs text-zinc-500">{issue.repo} #{issue.number}</div>
+                      <div className="mt-1 line-clamp-2 text-[15px] font-medium leading-6 text-zinc-100">{issue.title}</div>
                     </div>
-                    <span className={`rounded-full border px-2 py-0.5 text-[11px] ${badge(issue.status)}`}>{issue.status}</span>
+                    <StatusBadge status={issue.status} />
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {issue.labels.slice(0, 4).map((l) => <span key={l} className="rounded border border-neutral-800 px-2 py-0.5 text-[11px] text-neutral-400">{l}</span>)}
-                    {issue.language && <span className="rounded border border-neutral-800 px-2 py-0.5 text-[11px] text-neutral-400">{issue.language}</span>}
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {issue.language && <span className="rounded-md border border-white/8 bg-white/[0.02] px-2 py-0.5 text-[11px] text-zinc-400">{issue.language}</span>}
+                    {issue.labels.slice(0, 3).map((l) => <span key={l} className="rounded-md border border-white/8 bg-white/[0.02] px-2 py-0.5 text-[11px] text-zinc-400">{l}</span>)}
                   </div>
-                  <div className="mt-2 text-xs text-neutral-500">{issue.scoreReasons.join(" · ")}</div>
+                  <div className="mt-3 flex items-center gap-3 text-xs text-zinc-500">
+                    <span>{issue.stars} stars</span>
+                    <span>{issue.commentCount} comments</span>
+                    <span>{timeAgo(issue.createdAt)}</span>
+                  </div>
                 </button>
               ))}
             </div>
 
-            <div className="rounded-lg border border-neutral-800 bg-neutral-900/30 p-4">
+            <div className="min-w-0">
               {!selectedIssue ? (
-                <div className="text-sm text-neutral-500">Select an issue to review the draft and take action.</div>
+                <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.01] p-10 text-sm text-zinc-500">Select an issue to review its details and draft a response.</div>
               ) : (
-                <div className="space-y-4">
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="text-xs text-neutral-500">{selectedIssue.repo} #{selectedIssue.number}</div>
-                        <h2 className="mt-1 text-lg font-medium">{selectedIssue.title}</h2>
+                <div className="animate-fade-up space-y-5 rounded-2xl border border-white/8 bg-white/[0.02] p-5 sm:p-6">
+                  <div className="space-y-4 border-b border-white/8 pb-5">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="text-xs text-zinc-500">{selectedIssue.repo} #{selectedIssue.number}</div>
+                        <h2 className="mt-1 text-xl font-semibold leading-7 tracking-tight text-zinc-50">{selectedIssue.title}</h2>
                       </div>
-                      <span className={`rounded-full border px-2 py-0.5 text-[11px] ${badge(selectedIssue.status)}`}>{selectedIssue.status}</span>
+                      <StatusBadge status={selectedIssue.status} />
                     </div>
-                    <div className="mt-2 flex flex-wrap gap-2 text-xs text-neutral-400">
-                      <a href={selectedIssue.url} target="_blank" rel="noreferrer" className="rounded border border-neutral-700 px-2 py-1 hover:bg-neutral-800">Open on GitHub</a>
-                      <span className="px-1 py-1">{selectedIssue.stars} stars</span>
-                      <span className="px-1 py-1">{selectedIssue.commentCount} comments</span>
-                      <span className="px-1 py-1">{fmtDate(selectedIssue.createdAt)}</span>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+                      <a href={selectedIssue.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-zinc-200 transition hover:bg-white/[0.07]">
+                        Open on GitHub <ExternalLink size={13} className="text-zinc-500" />
+                      </a>
+                      <span className="rounded-md px-2 py-1">{selectedIssue.stars} stars</span>
+                      <span className="rounded-md px-2 py-1">{selectedIssue.commentCount} comments</span>
+                      <span className="rounded-md px-2 py-1">{fmtDate(selectedIssue.createdAt)}</span>
                     </div>
-                    <p className="mt-3 max-h-32 overflow-auto whitespace-pre-wrap text-sm text-neutral-400">{selectedIssue.body?.slice(0, 1200) || "No issue body."}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedIssue.labels.map((l) => <span key={l} className="rounded-md border border-white/8 px-2 py-0.5 text-[11px] text-zinc-400">{l}</span>)}
+                    </div>
+                    <div className="text-xs text-zinc-500">{selectedIssue.scoreReasons.join(" · ")}</div>
                   </div>
 
-                  <div>
-                    <div className="mb-2 flex items-center justify-between">
-                      <div className="text-sm font-medium text-neutral-200">Proposed response</div>
-                      <div className="text-xs text-neutral-500">{activeDraft ? `v${activeDraft.version} · ${activeDraft.provider}` : "no draft"}</div>
+                  <section className="space-y-3">
+                    <div className="text-sm font-medium text-zinc-200">Issue</div>
+                    <div className="rounded-xl border border-white/8 bg-black/20 p-4 sm:p-5">
+                      <Markdown content={selectedIssue.body || "No issue body."} />
                     </div>
-                    <textarea readOnly value={activeDraft?.body || (selectedIssue.status === "drafting" || selectedIssue.status === "needs_draft" ? "Drafting..." : "No draft yet.")} className="h-64 w-full rounded-md border border-neutral-800 bg-neutral-950 p-3 text-sm text-neutral-200 outline-none" />
-                  </div>
+                  </section>
 
-                  <div>
-                    <label className="mb-2 block text-sm text-neutral-300">Regenerate with feedback</label>
-                    <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="e.g. make it shorter, more specific about the root cause, mention tests" className="h-20 w-full rounded-md border border-neutral-800 bg-neutral-950 p-3 text-sm text-neutral-200 outline-none placeholder:text-neutral-600" />
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <button disabled={!feedback.trim() || busy === "regen"} onClick={() => run("regen", async () => { await api.regenerate(selectedIssue.id, feedback.trim()); setFeedback(""); await refreshAll(); })} className="rounded-md border border-neutral-700 px-3 py-2 text-sm hover:bg-neutral-800 disabled:opacity-50">
-                        {busy === "regen" ? "Regenerating..." : "Regenerate"}
-                      </button>
-                      <button disabled={busy === "draft"} onClick={() => run("draft", async () => { await api.draft(selectedIssue.id); await refreshAll(); })} className="rounded-md border border-neutral-800 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50">
-                        {busy === "draft" ? "Drafting..." : "Generate draft"}
-                      </button>
+                  <section className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-sm font-medium text-zinc-200">Proposed response</div>
+                        <div className="text-xs text-zinc-500">{activeDraft ? `v${activeDraft.version} · ${activeDraft.provider}` : "No draft yet"}{dirty ? " · unsaved changes" : ""}</div>
+                      </div>
+                      <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-black/20 p-1">
+                        <button onClick={() => setDraftMode("edit")} className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs transition ${draftMode === "edit" ? "bg-white/10 text-zinc-100" : "text-zinc-400 hover:text-zinc-200"}`}><FileEdit size={14} /> Edit</button>
+                        <button onClick={() => setDraftMode("preview")} className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs transition ${draftMode === "preview" ? "bg-white/10 text-zinc-100" : "text-zinc-400 hover:text-zinc-200"}`}><Eye size={14} /> Preview</button>
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="flex flex-wrap gap-2 border-t border-neutral-800 pt-4">
+                    {draftMode === "edit" ? (
+                      <AutoTextarea value={draftBody} onChange={setDraftBody} placeholder="Write or edit your proposal..." />
+                    ) : (
+                      <div className="rounded-xl border border-white/8 bg-black/20 p-4 sm:p-5">
+                        {selectedIssue.status === "drafting" || selectedIssue.status === "needs_draft" ? (
+                          <div className="flex items-center gap-2 text-sm text-zinc-400"><LoaderCircle size={15} className="animate-spin" /> Drafting proposal...</div>
+                        ) : (
+                          <Markdown content={draftBody || "No draft yet."} />
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      <ActionButton disabled={!dirty || busy === "save" || !activeDraft} onClick={() => run("save", async () => { await api.saveDraft(selectedIssue.id, draftBody); await refreshSelected(selectedIssue.id); await refreshQueue(); })}>
+                        {busy === "save" ? <LoaderCircle size={15} className="animate-spin" /> : <Save size={15} />} Save draft
+                      </ActionButton>
+                      <ActionButton disabled={busy === "draft"} onClick={() => run("draft", async () => { await api.draft(selectedIssue.id); await refreshSelected(selectedIssue.id); await refreshQueue(); })}>
+                        {busy === "draft" ? <LoaderCircle size={15} className="animate-spin" /> : <RotateCcw size={15} />} Generate draft
+                      </ActionButton>
+                    </div>
+                  </section>
+
+                  <section className="space-y-3 rounded-xl border border-white/8 bg-white/[0.01] p-4">
+                    <label className="block text-sm font-medium text-zinc-200">Regenerate with feedback</label>
+                    <AutoTextarea value={feedback} onChange={setFeedback} placeholder="e.g. make it shorter, be more specific about the root cause, mention tests" className="min-h-[100px]" />
+                    <ActionButton disabled={!feedback.trim() || busy === "regen"} onClick={() => run("regen", async () => { await api.regenerate(selectedIssue.id, feedback.trim()); setFeedback(""); await refreshAll(); })}>
+                      {busy === "regen" ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />} Regenerate
+                    </ActionButton>
+                  </section>
+
+                  <div className="flex flex-wrap items-center gap-2 border-t border-white/8 pt-5">
                     {!confirmApprove ? (
-                      <button disabled={!activeDraft || busy === "approve" || selectedIssue.status === "posted"} onClick={() => setConfirmApprove(true)} className="rounded-md bg-emerald-400 px-3 py-2 text-sm font-medium text-neutral-950 hover:bg-emerald-300 disabled:opacity-50">
-                        Approve & Post
-                      </button>
+                      <ActionButton variant="primary" disabled={!activeDraft || busy === "approve" || selectedIssue.status === "posted" || dirty} onClick={() => setConfirmApprove(true)}>
+                        <Send size={15} /> Approve & Post
+                      </ActionButton>
                     ) : (
                       <>
-                        <button disabled={busy === "approve"} onClick={() => run("approve", async () => { await api.approve(selectedIssue.id); setConfirmApprove(false); await refreshAll(); })} className="rounded-md bg-emerald-400 px-3 py-2 text-sm font-medium text-neutral-950 hover:bg-emerald-300 disabled:opacity-50">
-                          {busy === "approve" ? "Posting..." : "Confirm post to GitHub"}
-                        </button>
-                        <button onClick={() => setConfirmApprove(false)} className="rounded-md border border-neutral-700 px-3 py-2 text-sm hover:bg-neutral-800">Cancel</button>
+                        <ActionButton variant="primary" disabled={busy === "approve"} onClick={() => run("approve", async () => { await api.approve(selectedIssue.id); setConfirmApprove(false); await refreshAll(); })}>
+                          {busy === "approve" ? <LoaderCircle size={15} className="animate-spin" /> : <Check size={15} />} Confirm post to GitHub
+                        </ActionButton>
+                        <ActionButton variant="ghost" onClick={() => setConfirmApprove(false)}>Cancel</ActionButton>
                       </>
                     )}
-                    <button disabled={busy === "ignore"} onClick={() => run("ignore", async () => { await api.ignore(selectedIssue.id, "ignored from UI"); setSelectedId(null); setSelected(null); await refreshAll(); })} className="rounded-md border border-red-500/30 px-3 py-2 text-sm text-red-300 hover:bg-red-500/10 disabled:opacity-50">
-                      {busy === "ignore" ? "Ignoring..." : "Ignore"}
-                    </button>
+                    <ActionButton variant="danger" disabled={busy === "ignore"} onClick={() => run("ignore", async () => { await api.ignore(selectedIssue.id, "ignored from UI"); setSelectedId(null); setSelected(null); await refreshAll(); })}>
+                      {busy === "ignore" ? <LoaderCircle size={15} className="animate-spin" /> : <X size={15} />} Ignore
+                    </ActionButton>
+                    {dirty && <span className="text-xs text-amber-300/80">Save draft before approving.</span>}
+                    {selectedIssue.postedCommentUrl && <a href={selectedIssue.postedCommentUrl} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-sm text-emerald-300 hover:text-emerald-200">Posted comment <ExternalLink size={14} /></a>}
                   </div>
-                  {selectedIssue.postedCommentUrl && <a href={selectedIssue.postedCommentUrl} target="_blank" rel="noreferrer" className="block text-sm text-emerald-300 underline">Posted comment</a>}
                 </div>
               )}
             </div>
           </div>
         ) : (
           <div className="space-y-3">
-            {tracked.length === 0 && <Empty text="No posted issues yet." />}
+            {tracked.length === 0 && <Empty text="No posted proposals yet." />}
             {tracked.map((issue) => (
-              <div key={issue.id} className="rounded-lg border border-neutral-800 bg-neutral-900/40 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <div key={issue.id} className="rounded-2xl border border-white/8 bg-white/[0.02] p-4 transition hover:bg-white/[0.03]">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <div className="text-xs text-neutral-500">{issue.repo} #{issue.number}</div>
-                    <div className="font-medium">{issue.title}</div>
-                    <div className="mt-1 text-xs text-neutral-500">Posted {fmtDate(issue.postedAt)} · tracked: {issue.trackedState || "unknown"}</div>
+                    <div className="text-xs text-zinc-500">{issue.repo} #{issue.number}</div>
+                    <div className="mt-1 font-medium text-zinc-100">{issue.title}</div>
+                    <div className="mt-1 text-xs text-zinc-500">Posted {fmtDate(issue.postedAt)} · tracked: {issue.trackedState || "unknown"}</div>
                   </div>
                   <div className="flex gap-2">
-                    <a href={issue.url} target="_blank" rel="noreferrer" className="rounded-md border border-neutral-700 px-3 py-2 text-sm hover:bg-neutral-800">Issue</a>
-                    {issue.postedCommentUrl && <a href={issue.postedCommentUrl} target="_blank" rel="noreferrer" className="rounded-md border border-neutral-700 px-3 py-2 text-sm hover:bg-neutral-800">Comment</a>}
+                    <a href={issue.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-sm text-zinc-300 hover:bg-white/[0.05]"><ExternalLink size={14} /> Issue</a>
+                    {issue.postedCommentUrl && <a href={issue.postedCommentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-sm text-zinc-300 hover:bg-white/[0.05]"><ExternalLink size={14} /> Comment</a>}
                   </div>
                 </div>
               </div>
@@ -243,13 +347,14 @@ export function App() {
 }
 
 function Stat({ label, value }: { label: string; value: number }) {
-  return <div className="rounded-md border border-neutral-800 bg-neutral-900/50 px-3 py-2"><div className="text-[11px] uppercase tracking-wide text-neutral-500">{label}</div><div className="text-sm font-medium text-neutral-200">{value}</div></div>;
-}
-
-function TabBtn({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <button onClick={onClick} className={`rounded-md px-3 py-2 text-sm ${active ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200"}`}>{children}</button>;
+  return (
+    <div className="rounded-xl border border-white/8 bg-white/[0.02] px-3 py-2 min-w-[74px]">
+      <div className="text-[10px] uppercase tracking-[0.16em] text-zinc-500">{label}</div>
+      <div className="mt-0.5 text-sm font-semibold text-zinc-200">{value}</div>
+    </div>
+  );
 }
 
 function Empty({ text }: { text: string }) {
-  return <div className="rounded-lg border border-dashed border-neutral-800 p-8 text-sm text-neutral-500">{text}</div>;
+  return <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.01] p-10 text-sm text-zinc-500">{text}</div>;
 }

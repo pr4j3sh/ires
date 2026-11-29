@@ -22,6 +22,7 @@ export const api = {
   refill: () => request<{ result: ScanResult | null; counts: QueueCounts }>("/api/refill", { method: "POST" }),
   draft: (id: string) => request<{ issue: IssueRecord; drafts: DraftRecord[] }>(`/api/issues/${encodeURIComponent(id)}/draft`, { method: "POST" }),
   regenerate: (id: string, feedback: string) => request<{ issue: IssueRecord; drafts: DraftRecord[] }>(`/api/issues/${encodeURIComponent(id)}/regenerate`, { method: "POST", body: JSON.stringify({ feedback }) }),
+  saveDraft: (id: string, body: string) => request<{ issue: IssueRecord; drafts: DraftRecord[] }>(`/api/issues/${encodeURIComponent(id)}/draft`, { method: "PUT", body: JSON.stringify({ body }) }),
   approve: (id: string) => request<{ ok: boolean; result: { url: string; id: string }; counts: QueueCounts }>(`/api/issues/${encodeURIComponent(id)}/approve`, { method: "POST" }),
   ignore: (id: string, reason?: string) => request<{ ok: boolean; counts: QueueCounts }>(`/api/issues/${encodeURIComponent(id)}/ignore`, { method: "POST", body: JSON.stringify({ reason }) }),
   refreshStatus: () => request<{ updated: number; errors: string[] }>("/api/issues/refresh-status", { method: "POST" }),

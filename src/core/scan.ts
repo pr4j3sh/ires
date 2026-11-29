@@ -6,17 +6,23 @@ import { scoreIssue } from "./score.js";
 import type { IssueRecord, ScanResult } from "./types.js";
 
 export function buildSearchQuery(config: IresConfig): string {
-  const parts = [config.github.search];
-  if (config.github.excludeAssigned) parts.push("no:assignee");
-  // recency filter using created:>YYYY-MM-DD
-  const since = new Date(Date.now() - config.github.recencyDays * 24 * 60 * 60 * 1000);
-  parts.push(`created:>=${since.toISOString().slice(0, 10)}`);
-  return parts.join(" ");
+  // Keep user-provided search terms, but strip qualifiers we control via flags.
+  return config.github.search
+    .replace(/\bis:issue\b/gi, "")
+    .replace(/\bis:open\b/gi, "")
+    .replace(/\bis:closed\b/gi, "")
+    .replace(/\bno:assignee\b/gi, "")
+    .replace(/\bcreated:\S+/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export async function scanIssues(config: IresConfig, targetAdd: number): Promise<ScanResult> {
   const query = buildSearchQuery(config);
-  const result: ScanResult = { scannedAt: new Date().toISOString(), query, found: 0, added: 0, drafted: 0, skipped: 0, errors: [] };
+  const since = new Date(Date.now() - config.github.recencyDays * 24 * 60 * 60 * 1000);
+  const created = `>=${since.toISOString().slice(0, 10)}`;
+  const effectiveQuery = [query, "state:open", config.github.excludeAssigned ? "no:assignee" : "", `created:${created}`].filter(Boolean).join(" ");
+  const result: ScanResult = { scannedAt: new Date().toISOString(), query: effectiveQuery, found: 0, added: 0, drafted: 0, skipped: 0, errors: [] };
   let currentUser = "";
   try {
     currentUser = await getCurrentUser();
@@ -31,6 +37,9 @@ export async function scanIssues(config: IresConfig, targetAdd: number): Promise
       limit: config.github.limit,
       sort: config.github.sort,
       order: config.github.order,
+      state: "open",
+      noAssignee: config.github.excludeAssigned,
+      created,
     });
   } catch (e: any) {
     result.errors.push(`Search failed: ${e.message}`);

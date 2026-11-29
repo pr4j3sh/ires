@@ -50,20 +50,22 @@ export async function searchIssues(params: {
   limit: number;
   sort: "created" | "updated" | "comments";
   order: "asc" | "desc";
+  created?: string;
+  noAssignee?: boolean;
+  state?: "open" | "closed";
 }): Promise<GhSearchIssue[]> {
-  const args = [
-    "search",
-    "issues",
-    params.query,
-    "--limit",
-    String(params.limit),
-    "--sort",
-    params.sort,
-    "--order",
-    params.order,
+  const args = ["search", "issues"];
+  if (params.query.trim()) args.push(params.query.trim());
+  args.push("--limit", String(params.limit));
+  args.push("--sort", params.sort);
+  args.push("--order", params.order);
+  if (params.state) args.push("--state", params.state);
+  if (params.noAssignee) args.push("--no-assignee");
+  if (params.created) args.push("--created", params.created);
+  args.push(
     "--json",
     "number,title,url,repository,labels,body,createdAt,updatedAt,commentsCount,assignees",
-  ];
+  );
   const out = await gh(args);
   if (!out) return [];
   return JSON.parse(out) as GhSearchIssue[];

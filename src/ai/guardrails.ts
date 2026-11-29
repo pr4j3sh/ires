@@ -27,6 +27,10 @@ export function checkDraft(body: string): GuardrailResult {
     cleaned = cleaned.replace(/[—–]/g, "-");
   }
 
+  if (/^\s*(thanks|thank you|thx|many thanks|appreciate it|appreciated|great issue|nice catch)\b/i.test(cleaned)) {
+    issues.push("Starts with a gratitude opener");
+  }
+
   for (const pattern of AI_TELLS) {
     if (pattern.test(cleaned)) {
       issues.push(`Contains AI-sounding phrase: ${pattern}`);

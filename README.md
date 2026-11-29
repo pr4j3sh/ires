@@ -120,7 +120,7 @@ ai:
 
 Drafts are intentionally short and human:
 
-- Acknowledge the issue and where it seems to happen
+- Go straight to the issue and where it seems to happen (no thanks/gratitude opener)
 - Brief proposed approach
 - Close with: "If you'd like, I can raise a PR for this."
 

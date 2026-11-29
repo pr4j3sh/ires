@@ -35,13 +35,14 @@ Never post to GitHub without explicit user approval.
 
 Write like a real developer. Keep it short and specific.
 
-- First line: acknowledge the issue and where it seems to happen.
+- First line: go straight to the issue and where it seems to happen. No thanks or gratitude opener.
 - `Proposed approach` section: 2-4 brief bullets.
 - Closing line: `If you'd like, I can raise a PR for this.`
 
 ## Voice rules
 
 - Humane, clear, practical.
+- No thanks/gratitude opener at the start.
 - No em dashes or en dashes.
 - No AI tells: "As an AI", "language model", "delighted", "happy to help", "leverage", "delve", "seamlessly".
 - Do not claim you reproduced it unless clearly supported.

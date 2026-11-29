@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   Check,
   ExternalLink,
   Eye,
@@ -85,6 +86,7 @@ export function App() {
   const [tracked, setTracked] = useState<IssueRecord[]>([]);
   const [counts, setCounts] = useState<QueueCounts | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
   const [selected, setSelected] = useState<{ issue: IssueRecord; drafts: DraftRecord[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -99,6 +101,7 @@ export function App() {
     const data = await api.queue();
     setIssues(data.issues);
     setCounts(data.counts);
+    return data.issues;
   }
   async function refreshTracked() {
     const data = await api.tracked();
@@ -116,8 +119,20 @@ export function App() {
     setLoading(true);
     setError(null);
     try {
-      await Promise.all([refreshQueue(), refreshTracked()]);
-      if (selectedId) await refreshSelected(selectedId).catch(() => {});
+      const [queueItems] = await Promise.all([refreshQueue(), refreshTracked()]);
+      const current = selectedIdRef.current;
+      const nextId = current && queueItems.some((i) => i.id === current) ? current : queueItems[0]?.id || null;
+      if (nextId) {
+        if (nextId !== current) {
+          selectedIdRef.current = nextId;
+          setSelectedId(nextId);
+        }
+        await refreshSelected(nextId).catch(() => {});
+      } else {
+        selectedIdRef.current = null;
+        setSelectedId(null);
+        setSelected(null);
+      }
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -129,7 +144,17 @@ export function App() {
   useEffect(() => {
     const hasDrafting = issues.some((i) => i.status === "drafting" || i.status === "needs_draft");
     if (!hasDrafting) return;
-    const t = setInterval(() => { void refreshQueue(); if (selectedId) void refreshSelected(selectedId).catch(() => {}); }, 4000);
+    const t = setInterval(() => {
+      void (async () => {
+        const q = await refreshQueue();
+        const current = selectedIdRef.current;
+        const nextId = current && q.some((i) => i.id === current) ? current : q[0]?.id || null;
+        if (nextId) {
+          if (nextId !== current) { selectedIdRef.current = nextId; setSelectedId(nextId); }
+          await refreshSelected(nextId).catch(() => {});
+        }
+      })();
+    }, 4000);
     return () => clearInterval(t);
   }, [issues, selectedId]);
 
@@ -144,6 +169,7 @@ export function App() {
   }
 
   async function selectIssue(id: string) {
+    selectedIdRef.current = id;
     setSelectedId(id);
     setConfirmApprove(false);
     setFeedback("");
@@ -274,6 +300,8 @@ export function App() {
                       <div className="rounded-xl border border-white/8 bg-black/20 p-4 sm:p-5">
                         {selectedIssue.status === "drafting" || selectedIssue.status === "needs_draft" ? (
                           <div className="flex items-center gap-2 text-sm text-zinc-400"><LoaderCircle size={15} className="animate-spin" /> Drafting proposal...</div>
+                        ) : selectedIssue.status === "failed" && !draftBody ? (
+                          <div className="flex items-center gap-2 text-sm text-red-300"><AlertCircle size={15} /> Draft generation failed. Click Retry draft to try again.</div>
                         ) : (
                           <Markdown content={draftBody || "No draft yet."} />
                         )}
@@ -285,7 +313,7 @@ export function App() {
                         {busy === "save" ? <LoaderCircle size={15} className="animate-spin" /> : <Save size={15} />} Save draft
                       </ActionButton>
                       <ActionButton disabled={busy === "draft"} onClick={() => run("draft", async () => { await api.draft(selectedIssue.id); await refreshSelected(selectedIssue.id); await refreshQueue(); })}>
-                        {busy === "draft" ? <LoaderCircle size={15} className="animate-spin" /> : <RotateCcw size={15} />} Generate draft
+                        {busy === "draft" ? <LoaderCircle size={15} className="animate-spin" /> : <RotateCcw size={15} />} {selectedIssue.status === "failed" ? "Retry draft" : "Generate draft"}
                       </ActionButton>
                     </div>
                   </section>
@@ -311,7 +339,7 @@ export function App() {
                         <ActionButton variant="ghost" onClick={() => setConfirmApprove(false)}>Cancel</ActionButton>
                       </>
                     )}
-                    <ActionButton variant="danger" disabled={busy === "ignore"} onClick={() => run("ignore", async () => { await api.ignore(selectedIssue.id, "ignored from UI"); setSelectedId(null); setSelected(null); await refreshAll(); })}>
+                    <ActionButton variant="danger" disabled={busy === "ignore"} onClick={() => run("ignore", async () => { await api.ignore(selectedIssue.id, "ignored from UI"); selectedIdRef.current = null; setSelectedId(null); setSelected(null); await refreshAll(); })}>
                       {busy === "ignore" ? <LoaderCircle size={15} className="animate-spin" /> : <X size={15} />} Ignore
                     </ActionButton>
                     {dirty && <span className="text-xs text-amber-300/80">Save draft before approving.</span>}

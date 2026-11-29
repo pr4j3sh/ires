@@ -135,6 +135,31 @@ This repo includes an OpenCode skill and command:
 
 You can use them in OpenCode to follow the same workflow and drafting rules.
 
+## Run as systemd user service (local)
+
+`install.sh` installs ires as a user systemd service. Run it again to update (pull, install, build, restart).
+
+```bash
+./install.sh
+```
+
+Useful commands:
+
+```bash
+systemctl --user status ires
+journalctl --user -u ires -f
+systemctl --user restart ires
+systemctl --user stop ires
+```
+
+Uninstall:
+
+```bash
+systemctl --user disable --now ires
+rm -f ~/.config/systemd/user/ires.service
+systemctl --user daemon-reload
+```
+
 ## Development
 
 ```bash
